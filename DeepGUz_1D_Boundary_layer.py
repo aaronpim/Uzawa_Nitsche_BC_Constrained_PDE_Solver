@@ -225,47 +225,54 @@ def geo_train(f, gd, para, x, exact=torch.tensor([float('nan')]), learning_rate=
         ux = torch.autograd.grad(u, x, grad_outputs=torch.ones_like(x), create_graph=True)[0]
         z = z.clone().detach()
 
-        term1 = 0.5 * dx * para[0] * Int1D(ux ** 2) + 0.5 * dx * Int1D(u ** 2) - dx * Int1D(u * f)
+        # First term: 0.5 * Norm{u - target}^2
+        term1 = 0.5 * dx * para[0]* Int1D(ux**2) + 0.5 * dx * Int1D(u**2) - dx * Int1D(u*f)
 
-        ############################################################
-        dx = (torch.max(x) - torch.min(x))/ (x.size(0)- 1)
-        z = torch.Tensor([0.0,0.0])
-        z_history = []
-        loss_history = []
-        err_history = []
-        input_n = 1
-        ############################################################
-        # use the modules apply function to recursively apply the initialization
-        generator_NN = generatorNN(input_n, para[4]).to(device)
-        generator_NN.apply(init_normal)
-        generatorOptimiser = optim.Adam(generator_NN.parameters(), lr=learning_rate, betas = (0.9,0.99),eps = 10**-15)
-        ############################################################
-        for epoch in range(para[2]*para[3]):
-                generator_NN.zero_grad()
-                total_loss, PINNs, Adjoint, Gamma_term, u = generatorCriterion(x, z, f, gd, para)                   	
-                total_loss.backward()
-                generatorOptimiser.step()
+        # Second term: alpha/2 * Norm{f}^2
+        term2_1 = z[0]*(u[0]-gd[0]) + z[-1]*(u[-1]-gd[-1])
+        term2_2 = para[1]*0.5*(u[0]-gd[0])**2 + para[1]*0.5*(u[-1]-gd[-1])**2
 
-                # Append the losses as a list
-                
-                if epoch % para[2] == 0:
-                        loss_history.append([total_loss.item(), PINNs.item(), Adjoint.item(), Gamma_term.item()])
-                        if para[5]:
-                                print(f'Epoch: {epoch} \tTotal Loss: {total_loss.item()}, '
-                                      f'PINNs loss: {PINNs.item()}, '
-                                      f'Adjoint loss: {Adjoint.item()}, '
-                                      f'Gamma_term loss: {Gamma_term.item()}')
-                        state_error = torch.sqrt(Int1D(dx*(u-exact[0])**2))
-                        err_history.append([state_error.item()])
-                        if para[5]: print(f'State Error: ',err_history[-1][0])
-                        z[0] = z[0] + para[6] * (u[0]-gd[0])
-                        z[-1] = z[-1] + para[6] * (u[-1]-gd[-1])
-                        z_history.append([z[0].item(), z[-1].item()])
-                        # plot_line(x, u, exact[0], f'./Vary_epsilon_{log_eps}_EpUp_{para[2]}_NoUp_{para[3]}_nPts_{npts}_gamma_{log_g}_rho_{para[6].detach().item()}', f'Frame_epoch_{epoch}')
-        u = generator_NN(x)
-        state_error = torch.sqrt(Int1D(dx*(u-exact[0])**2))
-        err_history.append([state_error.item()])
-        return generator_NN, u, err_history, loss_history, z_history
+        return term1 + term2_1 + term2_2, term1, term2_1, term2_2, u
+
+    ############################################################
+    dx = (torch.max(x) - torch.min(x))/ (x.size(0)- 1)
+    z = torch.Tensor([0.0,0.0])
+    z_history = []
+    loss_history = []
+    err_history = []
+    input_n = 1
+    ############################################################
+    # use the modules apply function to recursively apply the initialization
+    generator_NN = generatorNN(input_n, para[4]).to(device)
+    generator_NN.apply(init_normal)
+    generatorOptimiser = optim.Adam(generator_NN.parameters(), lr=learning_rate, betas = (0.9,0.99),eps = 10**-15)
+    ############################################################
+    for epoch in range(para[2]*para[3]):
+            generator_NN.zero_grad()
+            total_loss, PINNs, Adjoint, Gamma_term, u = generatorCriterion(x, z, f, gd, para)                   	
+            total_loss.backward()
+            generatorOptimiser.step()
+
+            # Append the losses as a list
+            
+            if epoch % para[2] == 0:
+                    loss_history.append([total_loss.item(), PINNs.item(), Adjoint.item(), Gamma_term.item()])
+                    if para[5]:
+                            print(f'Epoch: {epoch} \tTotal Loss: {total_loss.item()}, '
+                                  f'PINNs loss: {PINNs.item()}, '
+                                  f'Adjoint loss: {Adjoint.item()}, '
+                                  f'Gamma_term loss: {Gamma_term.item()}')
+                    state_error = torch.sqrt(Int1D(dx*(u-exact[0])**2))
+                    err_history.append([state_error.item()])
+                    if para[5]: print(f'State Error: ',err_history[-1][0])
+                    z[0] = z[0] + para[6] * (u[0]-gd[0])
+                    z[-1] = z[-1] + para[6] * (u[-1]-gd[-1])
+                    z_history.append([z[0].item(), z[-1].item()])
+                    # plot_line(x, u, exact[0], f'./Vary_epsilon_{log_eps}_EpUp_{para[2]}_NoUp_{para[3]}_nPts_{npts}_gamma_{log_g}_rho_{para[6].detach().item()}', f'Frame_epoch_{epoch}')
+    u = generator_NN(x)
+    state_error = torch.sqrt(Int1D(dx*(u-exact[0])**2))
+    err_history.append([state_error.item()])
+    return generator_NN, u, err_history, loss_history, z_history
 
 if __name__ == "__main__":
     ##############################################################################################
